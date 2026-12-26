@@ -206,12 +206,24 @@ pub async fn bounded_output(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let mut child = command.spawn().map_err(|_| {
-        Error::new(
-            ErrorCode::ProcessFailed,
-            "Could not run executable validation or capture control",
-        )
-    })?;
+    let mut tries = 0;
+    let mut child = loop {
+        match command.spawn() {
+            // Linux: a process forked while this file was being written still holds it open.
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            spawned => {
+                break spawned.map_err(|_| {
+                    Error::new(
+                        ErrorCode::ProcessFailed,
+                        "Could not run executable validation or capture control",
+                    )
+                })?;
+            }
+        }
+    };
     let stdout = child.stdout.take().expect("piped stdout");
     let result = tokio::time::timeout(Duration::from_secs(5), async {
         let mut output = Vec::new();
