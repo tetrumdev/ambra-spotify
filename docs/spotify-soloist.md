@@ -7,7 +7,7 @@ the selected track with `--single-track`; its events verify rendering and never 
 
 Desktop and mobile remain independent clients. Neither client bundles, starts, hosts,
 installs, or updates Ambra Server or Soloist. Local music continues without a server.
-Install and start [Ambra Server separately](cross-device-playback.md), then connect clients.
+Install and start [Ambra Server separately](https://github.com/tetrumdev/ambra-server/blob/main/docs/cross-device-playback.md), then connect clients.
 Spotify administration is available only on the server machine through its CLI/local API.
 Paired remote clients receive sanitized status and existing server streams.
 

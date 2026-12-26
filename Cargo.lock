@@ -37,6 +37,7 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 [[package]]
 name = "ambra-connect-discovery"
 version = "0.5.1"
+source = "git+https://github.com/tetrumdev/ambra-server?rev=d6ac819360feae99adb4572fa0718a7fbe18d90b#d6ac819360feae99adb4572fa0718a7fbe18d90b"
 dependencies = [
  "futures-util",
  "if-addrs",
@@ -52,6 +53,7 @@ dependencies = [
 [[package]]
 name = "ambra-provider-api"
 version = "1.0.0"
+source = "git+https://github.com/tetrumdev/ambra-server?rev=d6ac819360feae99adb4572fa0718a7fbe18d90b#d6ac819360feae99adb4572fa0718a7fbe18d90b"
 dependencies = [
  "ambra-shared",
  "axum",
@@ -68,6 +70,7 @@ dependencies = [
 [[package]]
 name = "ambra-shared"
 version = "0.1.0"
+source = "git+https://github.com/tetrumdev/ambra-server?rev=d6ac819360feae99adb4572fa0718a7fbe18d90b#d6ac819360feae99adb4572fa0718a7fbe18d90b"
 dependencies = [
  "serde",
  "serde_json",

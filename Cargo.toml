@@ -18,9 +18,9 @@ sha1 = "0.10"
 thiserror = "2"
 webpki = { package = "rustls-webpki", version = "0.103", features = ["ring"] }
 zeroize = "1"
-ambra-provider-api = { path = "../../crates/ambra-provider-api" }
-ambra-shared = { path = "../../crates/ambra-shared" }
-ambra-connect-discovery = { path = "../../crates/ambra-connect-discovery" }
+ambra-provider-api = { git = "https://github.com/tetrumdev/ambra-server", rev = "d6ac819360feae99adb4572fa0718a7fbe18d90b" }
+ambra-shared = { git = "https://github.com/tetrumdev/ambra-server", rev = "d6ac819360feae99adb4572fa0718a7fbe18d90b" }
+ambra-connect-discovery = { git = "https://github.com/tetrumdev/ambra-server", rev = "d6ac819360feae99adb4572fa0718a7fbe18d90b" }
 axum = "0.8.9"
 base64 = "0.22.1"
 bytes = "1"
