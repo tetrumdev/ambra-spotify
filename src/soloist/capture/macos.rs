@@ -12,6 +12,7 @@ use std::{
 use tokio::process::Command;
 
 unsafe extern "C" {
+    fn ambra_own_permissions(argv: *const *const std::ffi::c_char);
     fn ambra_tap_available() -> i32;
     fn ambra_tap_process(pid: u32) -> u32;
     fn ambra_tap_open(pid: u32, error: *mut i32) -> *mut c_void;
@@ -25,13 +26,24 @@ unsafe extern "C" {
     fn ambra_tap_test_ring() -> i32;
 }
 
+/// Asks for permissions as Ambra Spotify, whatever app the server was started from. Call first:
+/// it may start this program over in the same process.
+pub fn own_permissions() {
+    let arguments: Vec<_> = std::env::args_os()
+        .filter_map(|argument| std::ffi::CString::new(argument.into_encoded_bytes()).ok())
+        .collect();
+    let mut argv: Vec<_> = arguments.iter().map(|argument| argument.as_ptr()).collect();
+    argv.push(std::ptr::null());
+    unsafe { ambra_own_permissions(argv.as_ptr()) };
+}
+
 pub fn capability() -> Capability {
-    // This queries OS availability only. Permission is requested by Core Audio when IO starts.
+    // This queries OS availability only. Permission is requested when a capture opens.
     let available = unsafe { ambra_tap_available() != 0 };
     Capability {
         available,
         reason: if available {
-            "Core Audio process taps available; grant Ambra Server system audio recording permission when prompted. Capture follows the native stereo tap rate."
+            "Core Audio process taps available; grant Ambra Spotify system audio recording permission when prompted. Capture follows the native stereo tap rate."
         } else {
             "Soloist capture requires macOS 14.2 or newer."
         }.into(),
@@ -45,6 +57,12 @@ fn failure(status: i32) -> Error {
             "Core Audio changed the Soloist capture rate",
         );
     }
+    if status == -10005 {
+        return Error::new(
+            ErrorCode::CaptureUnavailable,
+            "For lossless, allow ambra-spotify under System Audio Recording in System Settings > Privacy & Security on the server's Mac, then play the song again.",
+        );
+    }
     let message = match status {
         -10001 => {
             "Core Audio tap format changed or is unsupported. Capture requires native stereo Float32 or signed Int32."
@@ -56,7 +74,7 @@ fn failure(status: i32) -> Error {
             "Soloist Core Audio process disappeared or no audio session is available. Run Ambra Server in a logged-in macOS audio session."
         }
         _ => {
-            "Core Audio process tap failed. Grant Ambra Server system audio recording permission in System Settings > Privacy & Security, then retry. A logged-in audio session is required."
+            "Core Audio process tap failed. Grant Ambra Spotify system audio recording permission in System Settings > Privacy & Security, then retry. A logged-in audio session is required."
         }
     };
     Error::new(

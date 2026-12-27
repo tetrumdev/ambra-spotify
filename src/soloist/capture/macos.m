@@ -3,10 +3,14 @@
 #import <CoreAudio/AudioHardwareTapping.h>
 #import <CoreAudio/CATapDescription.h>
 #import <Foundation/Foundation.h>
+#include <dlfcn.h>
+#include <spawn.h>
 #include <stdatomic.h>
+#include <mach-o/dyld.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 // One producer (Core Audio) and one consumer (Rust). Fixed 256 KiB PCM bound.
 #define SAMPLE_CAPACITY 65536u
@@ -14,6 +18,8 @@
 #define CAPTURE_OVERFLOW (-10002)
 #define CAPTURE_TARGET_ERROR (-10003)
 #define CAPTURE_RATE_CHANGED (-10004)
+#define CAPTURE_NOT_PERMITTED (-10005)
+extern char **environ;
 typedef struct {
     AudioObjectID tap;
     AudioObjectID aggregate;
@@ -40,6 +46,40 @@ static OSStatus get_property(AudioObjectID object, AudioObjectPropertySelector s
 int ambra_tap_available(void) {
     if (@available(macOS 14.2, *)) return 1;
     return 0;
+}
+// macOS asks for, and checks, permissions in the name of the app a process descends from. A
+// terminal cannot ask for this one, so a server started there would capture silence. Replaces
+// this process with one that answers for itself. Returns only if that is so already, or cannot be.
+void ambra_own_permissions(char *const argv[]) {
+    pid_t (*responsible)(pid_t) = dlsym(RTLD_DEFAULT, "responsibility_get_pid_responsible_for_pid");
+    int (*disclaim)(posix_spawnattr_t *, int) = dlsym(RTLD_DEFAULT, "responsibility_spawnattrs_setdisclaim");
+    char path[4096];
+    uint32_t size = sizeof(path);
+    posix_spawnattr_t attributes;
+    if (!responsible || !disclaim || responsible(getpid()) == getpid() ||
+        getenv("AMBRA_OWN_PERMISSIONS") || _NSGetExecutablePath(path, &size) != 0 ||
+        posix_spawnattr_init(&attributes) != 0) return;
+    // Whatever the system answers next time, never replace the process twice.
+    setenv("AMBRA_OWN_PERMISSIONS", "1", 1);
+    if (posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETEXEC) == 0 && disclaim(&attributes, 1) == 0)
+        posix_spawn(NULL, path, NULL, &attributes, argv, environ);
+    posix_spawnattr_destroy(&attributes);
+}
+// Core Audio delivers silence, not an error, without permission. Asks if nobody has yet, and
+// waits for the answer.
+static bool capture_permitted(void) {
+    void *tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_LAZY);
+    int (*preflight)(CFStringRef, CFDictionaryRef) = tcc ? dlsym(tcc, "TCCAccessPreflight") : NULL;
+    void (*request)(CFStringRef, CFDictionaryRef, void (^)(bool)) = tcc ? dlsym(tcc, "TCCAccessRequest") : NULL;
+    if (!preflight || !request) return true;
+    CFStringRef service = CFSTR("kTCCServiceAudioCapture");
+    int answer = preflight(service, NULL); // 0 allowed, 1 refused, 2 not asked yet
+    if (answer != 2) return answer == 0;
+    __block bool allowed = false;
+    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+    request(service, NULL, ^(bool granted) { allowed = granted; dispatch_semaphore_signal(answered); });
+    // The song waits for this and then plays in High; a later answer counts from the next song on.
+    return dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0 && allowed;
 }
 uint32_t ambra_tap_process(uint32_t pid) {
     if (@available(macOS 14.2, *)) {
@@ -128,6 +168,7 @@ void ambra_tap_close(AmbraTap *tap) {
 AmbraTap *ambra_tap_open(uint32_t pid, int32_t *error) {
     *error = CAPTURE_TARGET_ERROR;
     if (!ambra_tap_available()) return NULL;
+    if (!capture_permitted()) { *error = CAPTURE_NOT_PERMITTED; return NULL; }
     AmbraTap *tap = calloc(1, sizeof(*tap));
     if (!tap) return NULL;
     atomic_init(&tap->written, 0);
@@ -175,7 +216,6 @@ AmbraTap *ambra_tap_open(uint32_t pid, int32_t *error) {
             if (status != noErr) { *error = status; goto failed; }
             status = AudioDeviceCreateIOProcID(tap->aggregate, audio_input, tap, &tap->callback);
             if (status != noErr) { *error = status; goto failed; }
-            // macOS prompts for system audio recording permission here.
             status = AudioDeviceStart(tap->aggregate, tap->callback);
             if (status != noErr) { *error = status; goto failed; }
             *error = 0;

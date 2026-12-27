@@ -21,7 +21,7 @@ mod linux_tests;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::{Capture, capability};
+pub use macos::{Capture, capability, own_permissions};
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]

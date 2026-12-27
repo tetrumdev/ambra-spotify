@@ -22,6 +22,8 @@ use axum::{
     routing::{get, post},
 };
 use bytes::Bytes;
+#[cfg(target_os = "macos")]
+pub use capture::own_permissions;
 pub use config::PlaybackBackend;
 use config::{ApiKey, Config, Quality};
 use futures_util::Stream;

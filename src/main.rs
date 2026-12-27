@@ -767,6 +767,8 @@ async fn connect_events(State(app): State<Spotify>) -> Response {
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    soloist::own_permissions();
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "cli") {
         match cli::run(&args[1..]).await {

@@ -165,8 +165,9 @@ macOS Apple Silicon uses Core Audio process taps on macOS 14.2 or newer. A proce
 Soloist starts at volume zero; the server installs the tap before requesting unity volume.
 A private aggregate device and lightweight I/O callback feed a bounded atomic ring.
 Native Float32 or Int32 converts to S32LE stereo at the rate reported by the tap. The
-server embeds its audio recording usage description;
-grant system audio recording permission to the server's launching application when prompted.
+plugin embeds its audio recording usage description and asks in its own name, whatever started
+the server: allow **ambra-spotify** when macOS asks. Until then songs play in High. macOS knows
+the plugin by its exact build, so it asks again after an update.
 When a supported tap rate changes during playback, Ambra retries the track at its saved
 position with fresh stream format metadata. Missing permissions, headless audio sessions,
 unsupported capture formats, and overflow can still cause fallback.
