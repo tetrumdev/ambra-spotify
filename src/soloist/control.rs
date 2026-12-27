@@ -185,6 +185,8 @@ pub struct Observation {
 impl Observation {
     fn apply(&mut self, event: Event) {
         self.serial += 1;
+        // Soloist's way to say that nothing is loaded yet.
+        let loaded = |item: Option<Entity>| item.filter(|item| !item.uri.is_empty());
         match event {
             Event::AuthState {
                 logged_in,
@@ -208,8 +210,8 @@ impl Observation {
                 is_active,
             } => {
                 self.state = status;
-                if item.is_some() {
-                    self.item = item;
+                if let Some(item) = loaded(item) {
+                    self.item = Some(item);
                 }
                 if position.is_some() {
                     self.position = position;
@@ -221,7 +223,7 @@ impl Observation {
                     self.is_active = is_active;
                 }
             }
-            Event::TrackChanged { item } => self.item = item,
+            Event::TrackChanged { item } => self.item = loaded(item),
             Event::PositionSync { position } => self.position = Some(position),
             Event::VolumeChanged { volume } => self.volume = Some(volume),
             Event::DeviceChanged { is_active } => self.is_active = Some(is_active),
@@ -406,6 +408,9 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(state.logged_in, Some(true));
+        // Asked right after signing in, before the song has loaded.
+        state.apply(serde_json::from_str(r#"{"type":"playback_state","status":"idle","item":{"uri":"","entity_type":"","decorations":{}},"volume":0,"is_active":false}"#).unwrap());
+        assert_eq!(state.item, None);
         assert!(
             serde_json::from_str::<Event>(
                 r#"{"type":"position_sync","position":{"position_ms":42,"timestamp_ms":0}}"#
