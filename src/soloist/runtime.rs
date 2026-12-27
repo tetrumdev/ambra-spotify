@@ -288,7 +288,8 @@ impl Runtime {
                     PlaybackState::Buffering | PlaybackState::Paused | PlaybackState::Idle
                 )
                 || state.volume != Some(100);
-            if buffering && exited.is_none() {
+            let waiting = buffering && exited.is_none();
+            if waiting {
                 if !suspended {
                     self.capture.as_ref().unwrap().suspend(true).await?;
                     suspended = true;
@@ -300,12 +301,16 @@ impl Runtime {
                         "Soloist playback stalled for 30 seconds",
                     ));
                 }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                pace = Instant::now();
-                paced = 0;
-                continue;
+                // Core Audio can't be suspended: left unread, its buffer overflows before Soloist
+                // closes at the end of a song.
+                if !cfg!(target_os = "macos") {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    pace = Instant::now();
+                    paced = 0;
+                    continue;
+                }
             }
-            if suspended && exited.is_none() {
+            if suspended && !waiting && exited.is_none() {
                 self.capture.as_ref().unwrap().suspend(false).await?;
                 suspended = false;
                 changed(State::Playing);
@@ -334,6 +339,12 @@ impl Runtime {
                 }
                 Ok(Err(error)) => return Err(error),
             };
+            // While it waits, only what was still playing goes on; the silence is not the song's.
+            if waiting && block[..count].iter().all(|byte| *byte == 0) {
+                pace = Instant::now();
+                paced = 0;
+                continue;
+            }
             stalled = Instant::now();
             partial.extend_from_slice(&block[..count]);
             let aligned = partial.len() / live_pcm::FRAME_BYTES * live_pcm::FRAME_BYTES;
@@ -459,6 +470,7 @@ fn soloist_command(binary: &Path, key: &ApiKey, paths: &Paths, cache_mb: &str) -
 
 const PRELOAD_PROFILE_PREFIX: &str = "preload-profile-";
 const PRELOAD_PROFILE_ID_LENGTH: usize = 12;
+const LOGIN: &str = "cache/dbrts";
 
 pub fn clean_preload_profiles(paths: &Paths) -> Result<(), Error> {
     for entry in std::fs::read_dir(paths.session.parent().unwrap()).map_err(Error::io)? {
@@ -481,7 +493,7 @@ pub fn clean_preload_profiles(paths: &Paths) -> Result<(), Error> {
 
 pub fn preload_profile(paths: &Paths) -> Result<(Paths, tempfile::TempDir), Error> {
     // Soloist locks its data directory. Snapshot the paired settings into a private profile
-    // with separate renderer state, Connect identity, and bounded cache.
+    // with separate renderer state and bounded cache.
     let profile = tempfile::Builder::new()
         .prefix(PRELOAD_PROFILE_PREFIX)
         .rand_bytes(PRELOAD_PROFILE_ID_LENGTH)
@@ -500,11 +512,17 @@ pub fn preload_profile(paths: &Paths) -> Result<(Paths, tempfile::TempDir), Erro
             || entry.file_type().map_err(Error::io)?.is_file()
                 && !matches!(
                     name.to_str(),
-                    Some(".lock" | ".device_id" | "soloist.pid" | "ws.addr" | "ws.port")
+                    Some(".lock" | "soloist.pid" | "ws.addr" | "ws.port")
                 )
         {
             copy_profile_entry(&entry, &staged.session, &mut budget, 0)?;
         }
+    }
+    // Since 2.1.1.16 the login is in this one file of the cache, and opens only with .device_id.
+    if let Ok(login) = std::fs::read(paths.session.join(LOGIN)) {
+        super::capture::private_directory(&staged.session.join("cache"))?;
+        crate::server_config::write_private(&staged.session.join(LOGIN), &login)
+            .map_err(Error::storage)?;
     }
     Ok((staged, profile))
 }

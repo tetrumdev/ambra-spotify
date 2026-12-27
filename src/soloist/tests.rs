@@ -154,12 +154,19 @@ fn preload_profile_copies_pairing_and_removes_its_private_files() {
     std::fs::write(manager.paths.session.join(user).join("prefs"), "fixture").unwrap();
     std::fs::write(manager.paths.session.join(".device_id"), "fixture-device").unwrap();
     std::fs::write(manager.paths.session.join("ws.port"), "12345").unwrap();
+    std::fs::create_dir(manager.paths.session.join("cache")).unwrap();
+    for file in ["cache/dbrts", "cache/hosts.bnk"] {
+        std::fs::write(manager.paths.session.join(file), file).unwrap();
+    }
     let (paths, profile) = runtime::preload_profile(&manager.paths).unwrap();
     assert_eq!(
         std::fs::read_to_string(paths.session.join(user).join("prefs")).unwrap(),
         "fixture"
     );
-    assert!(!paths.session.join(".device_id").exists());
+    // The saved login, and the device it is locked to; nothing else of the cache.
+    assert!(paths.session.join(".device_id").exists());
+    assert!(paths.session.join("cache/dbrts").exists());
+    assert!(!paths.session.join("cache/hosts.bnk").exists());
     assert!(!paths.session.join("ws.port").exists());
     assert!(std::fs::read_dir(&paths.cache).unwrap().next().is_none());
     let path = profile.path().to_owned();
