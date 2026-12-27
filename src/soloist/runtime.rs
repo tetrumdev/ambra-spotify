@@ -235,8 +235,19 @@ impl Runtime {
                 check_exit(status.code())?;
                 exited = Some(Instant::now());
             }
-            if exited.is_none() {
-                self.capture.as_mut().unwrap().check_alive()?;
+            if exited.is_none()
+                && let Err(error) = self.capture.as_mut().unwrap().check_alive()
+            {
+                // At the end of a song its audio session goes a moment before the process does.
+                let child = &mut self.process.as_mut().unwrap().child;
+                if error.code == ErrorCode::CaptureUnavailable
+                    && tokio::time::timeout(Duration::from_millis(500), child.wait())
+                        .await
+                        .is_ok()
+                {
+                    continue;
+                }
+                return Err(error);
             }
             if exited.is_some_and(|at| at.elapsed() >= Duration::from_millis(500)) {
                 break;
@@ -268,13 +279,20 @@ impl Runtime {
                 ));
             }
             if exited.is_none() && last_poll.elapsed() >= Duration::from_secs(2) {
-                client.send(control::Command::GetState).await?;
-                if state.volume.is_some_and(|v| v != 100) {
-                    client
-                        .send(control::Command::SetVolume { volume: 100 })
-                        .await?;
-                }
-                if !self.capture.as_ref().unwrap().verify_route(pid).await? {
+                let child = &mut self.process.as_mut().unwrap().child;
+                let capture = self.capture.as_ref().unwrap();
+                let poll = async {
+                    client.send(control::Command::GetState).await?;
+                    if state.volume.is_some_and(|v| v != 100) {
+                        client
+                            .send(control::Command::SetVolume { volume: 100 })
+                            .await?;
+                    }
+                    capture.verify_route(pid).await
+                };
+                // One that closes meanwhile answers nothing.
+                let routed = tokio::select! { biased; _ = child.wait() => continue, routed = poll => routed? };
+                if !routed {
                     return Err(Error::new(
                         ErrorCode::CaptureUnavailable,
                         "Soloist lost its private capture route",
