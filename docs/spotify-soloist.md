@@ -205,7 +205,8 @@ must still be performed on a Windows server; compilation is not playback evidenc
 
 All capture implementations are under `src/soloist/capture/` in this repository. The shared interface
 covers initialization, process targeting, route verification, bounded reads, cancellation,
-and cleanup. Updated desktop outputs negotiate FLAC packets over the existing live framing.
+and cleanup. Desktop outputs on other computers negotiate FLAC packets over the existing live
+framing; one on the server's own computer gets PCM, which spares it the encoding.
 FLAC preserves all 32 captured bits and the stereo capture rate. Clients can also
 request framed PCM. Both formats use bounded packets, explicit END/error, and
 one authorized output consumer per stream. Seeking creates a fresh stream.
